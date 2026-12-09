@@ -75,6 +75,8 @@ def diff(
         return []
     changes = []
     for drug, records in current.items():
+        if drug not in previous:
+            continue
         old_by_name = {record["drug_name"]: record for record in previous.get(drug, [])}
         new_by_name = {record["drug_name"]: record for record in records}
         for name, new in new_by_name.items():

@@ -15,7 +15,8 @@ daily digest.
    Schedule it daily with cron or another scheduler. To run the tests, install
    pytest and run `pytest`.
 
-The first run with empty state saves a baseline without sending alerts. Later
+The first run with empty state, and the first run after adding a drug to the
+watchlist, save a baseline without sending alerts for existing records. Later
 runs notify only about changes from that baseline.
 
 For email, set `SMTP_HOST`, `EMAIL_FROM`, and `EMAIL_TO`; optionally set

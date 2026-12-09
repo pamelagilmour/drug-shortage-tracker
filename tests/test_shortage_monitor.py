@@ -48,3 +48,13 @@ def test_diff_is_empty_for_unchanged_records() -> None:
 def test_initial_baseline_does_not_report_existing_records_as_new() -> None:
     current = {"carboplatin": [record("Current")]}
     assert diff({}, current, initializing=True) == []
+
+
+def test_new_watchlist_drug_establishes_a_baseline_without_alerts() -> None:
+    previous = {"carboplatin": [record("Current")]}
+    current = {
+        "carboplatin": [record("Current")],
+        "lisdexamfetamine": [record("Current")],
+    }
+
+    assert diff(previous, current) == []

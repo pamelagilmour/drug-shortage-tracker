@@ -1,5 +1,9 @@
-watchlist = ["carboplatin", "amoxicillin"]
+watchlist = [
+  "Amphetamine Aspartate Monohydrate, Amphetamine Sulfate, Dextroamphetamine Saccharate, Dextroamphetamine Sulfate Tablet",
+  "Lisdexamfetamine Dimesylate Capsule",
+  "Lisdexamfetamine Dimesylate Tablet, Chewable",
+]
 
 [notifications]
 provider = "ntfy"
-digest = false
+digest = true
