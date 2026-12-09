@@ -15,6 +15,9 @@ daily digest.
    Schedule it daily with cron or another scheduler. To run the tests, install
    pytest and run `pytest`.
 
+The first run with empty state saves a baseline without sending alerts. Later
+runs notify only about changes from that baseline.
+
 For email, set `SMTP_HOST`, `EMAIL_FROM`, and `EMAIL_TO`; optionally set
 `SMTP_PORT` (defaults to 587), `SMTP_USER`, and `SMTP_PASSWORD`. Credentials are
 read only from environment variables, not from the repository.

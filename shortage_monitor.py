@@ -68,7 +68,11 @@ def normalize(record: dict[str, object]) -> dict[str, str]:
 def diff(
     previous: dict[str, list[dict[str, str]]],
     current: dict[str, list[dict[str, str]]],
+    *,
+    initializing: bool = False,
 ) -> list[dict[str, str]]:
+    if initializing:
+        return []
     changes = []
     for drug, records in current.items():
         old_by_name = {record["drug_name"]: record for record in previous.get(drug, [])}
@@ -150,7 +154,9 @@ def main() -> None:
         if index:
             time.sleep(0.25)
         current[drug] = [normalize(item) for item in fetch(drug)]
-    changes = diff(previous, current)
+    changes = diff(previous, current, initializing=not previous)
+    if not previous:
+        logger.info("No prior state found; saving an initial baseline without alerts")
 
     if changes or settings.get("digest", False):
         if settings["provider"] == "email":

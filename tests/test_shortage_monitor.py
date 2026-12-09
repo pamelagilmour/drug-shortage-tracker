@@ -43,3 +43,8 @@ def test_diff_detects_new_and_removed_records() -> None:
 def test_diff_is_empty_for_unchanged_records() -> None:
     snapshot = {"carboplatin": [record("Current")]}
     assert diff(snapshot, snapshot) == []
+
+
+def test_initial_baseline_does_not_report_existing_records_as_new() -> None:
+    current = {"carboplatin": [record("Current")]}
+    assert diff({}, current, initializing=True) == []
