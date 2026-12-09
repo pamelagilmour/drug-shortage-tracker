@@ -28,6 +28,7 @@ def config(**overrides: object) -> dict[str, object]:
         "max_individual_alerts": 1,
         "summary_max_lines": 10,
         "seed_first_run_silently": True,
+        "notify_no_new_stories": True,
         "max_alternating_failures": 5,
         "include_keywords": ["ADHD", "Adderall", "Ritalin"],
         "require_keywords": ["shortage", "supply", "backorder"],
@@ -41,8 +42,8 @@ def fixture_stories():
     return parse_feed(FIXTURE.read_bytes())
 
 
-def sender_spy(calls: list[tuple[str, str, str]]):
-    def send(message: str, title: str, link: str) -> None:
+def sender_spy(calls: list[tuple[str, str, str | None]]):
+    def send(message: str, title: str, link: str | None) -> None:
         calls.append((message, title, link))
     return send
 
@@ -90,7 +91,7 @@ def test_require_keyword_must_match_title_case_insensitively() -> None:
 
 def test_first_run_seeds_silently() -> None:
     state: dict[str, object] = {"carboplatin": []}
-    calls: list[tuple[str, str, str]] = []
+    calls: list[tuple[str, str, str | None]] = []
 
     changed = run_once(
         config(),
@@ -106,7 +107,7 @@ def test_first_run_seeds_silently() -> None:
 
 
 def test_one_new_story_sends_only_individual_notification() -> None:
-    calls: list[tuple[str, str, str]] = []
+    calls: list[tuple[str, str, str | None]] = []
     single = [story for story in fixture_stories() if story.title.startswith("Ritalin")]
     state: dict[str, object] = {"seen_news": {}}
 
@@ -157,7 +158,7 @@ def test_ntfy_notification_uses_title_and_click_headers(monkeypatch) -> None:
 
 
 def test_multiple_new_stories_send_one_individual_and_one_summary() -> None:
-    calls: list[tuple[str, str, str]] = []
+    calls: list[tuple[str, str, str | None]] = []
     state: dict[str, object] = {"seen_news": {}}
 
     run_once(config(), state, response_fetcher(FeedResponse(FIXTURE.read_bytes())),
@@ -176,18 +177,27 @@ def test_multiple_new_stories_send_one_individual_and_one_summary() -> None:
     assert "Ritalin backorder reported — Clinic Wire" in calls[1][0]
 
 
-def test_no_new_stories_sends_nothing() -> None:
+def test_no_new_stories_sends_hourly_status() -> None:
     stories = filter_stories(fixture_stories(), config(), NOW)
+    feed_url = "https://news.google.com/rss/search?q=example"
     state: dict[str, object] = {
         "seen_news": {story.key: "2025-01-09" for story in stories},
-        "news_feeds": {"feed-a": {"consecutive_failures": 0}},
+        "news_feeds": {feed_url: {"consecutive_failures": 0}},
     }
-    calls: list[tuple[str, str, str]] = []
+    calls: list[tuple[str, str, str | None]] = []
 
-    run_once(config(), state, response_fetcher(FeedResponse(FIXTURE.read_bytes())),
-             sender_spy(calls), NOW)
+    run_once(
+        config(feeds=[feed_url]),
+        state,
+        response_fetcher(FeedResponse(FIXTURE.read_bytes())),
+        sender_spy(calls),
+        NOW,
+    )
 
-    assert calls == []
+    assert len(calls) == 1
+    assert calls[0][1:] == ("No new shortage stories", None)
+    assert "No new stories matched your filters." in calls[0][0]
+    assert "news.google.com (1 feed)" in calls[0][0]
 
 
 def test_summary_respects_line_cap_and_counts_omitted_stories() -> None:
@@ -201,7 +211,7 @@ def test_summary_respects_line_cap_and_counts_omitted_stories() -> None:
         f"<source>{story.source}</source><pubDate>Fri, 10 Jan 2025 11:{i:02} GMT</pubDate></item>".encode()
         for i, story in enumerate(stories)
     ) + b"</channel></rss>"
-    calls: list[tuple[str, str, str]] = []
+    calls: list[tuple[str, str, str | None]] = []
     state: dict[str, object] = {"seen_news": {}}
 
     run_once(
@@ -228,17 +238,33 @@ def test_304_is_noop_without_parsing_or_state_write() -> None:
     }
     before = {key: value.copy() if isinstance(value, dict) else value
               for key, value in state.items()}
+    calls: list[tuple[str, str, str | None]] = []
 
     changed = run_once(
         config(),
         state,
         response_fetcher(FeedResponse(None, not_modified=True)),
-        sender_spy([]),
+        sender_spy(calls),
         NOW,
     )
 
     assert changed is False
     assert state == before
+    assert calls[0][1:] == ("No new shortage stories", None)
+
+
+def test_failed_feed_does_not_send_no_new_stories_status() -> None:
+    calls: list[tuple[str, str, str | None]] = []
+
+    run_once(
+        config(),
+        {"seen_news": {}},
+        lambda url, metadata: (_ for _ in ()).throw(URLError("offline")),
+        sender_spy(calls),
+        NOW,
+    )
+
+    assert calls == []
 
 
 def test_fetch_uses_etag_and_last_modified_and_handles_http_304(monkeypatch) -> None:
@@ -267,7 +293,7 @@ def test_fetch_uses_etag_and_last_modified_and_handles_http_304(monkeypatch) -> 
 
 def test_malformed_feed_is_skipped_without_blocking_another_feed() -> None:
     state: dict[str, object] = {}
-    calls: list[tuple[str, str, str]] = []
+    calls: list[tuple[str, str, str | None]] = []
     responses = {
         "bad-feed": FeedResponse(b"<rss><channel>"),
         "good-feed": FeedResponse(FIXTURE.read_bytes()),
@@ -304,6 +330,20 @@ def test_failed_notification_does_not_mark_story_or_advance_validators() -> None
     story = next(item for item in fixture_stories() if item.title.startswith("Ritalin"))
     assert story.key not in state["seen_news"]
     assert state.get("news_feeds", {}).get("feed-a", {}).get("etag") is None
+
+
+def test_empty_valid_feed_can_send_no_new_stories_status() -> None:
+    calls: list[tuple[str, str, str | None]] = []
+
+    run_once(
+        config(),
+        {"seen_news": {}},
+        response_fetcher(FeedResponse(b"<rss><channel /></rss>")),
+        sender_spy(calls),
+        NOW,
+    )
+
+    assert calls[0][1] == "No new shortage stories"
 
 
 def test_failure_backoff_skips_alternating_run_then_resets_after_success() -> None:

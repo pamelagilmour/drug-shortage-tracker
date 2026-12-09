@@ -14,6 +14,7 @@ max_age_days = 7
 max_individual_alerts = 1
 summary_max_lines = 10
 seed_first_run_silently = true
+notify_no_new_stories = true
 max_alternating_failures = 5
 feeds = [
   "https://news.google.com/rss/search?q=ADHD+medication+shortage+when%3A7d&hl=en-US&gl=US&ceid=US:en",

@@ -46,7 +46,7 @@ class FeedResponse:
 
 
 Fetcher = Callable[[str, dict[str, object]], FeedResponse]
-Sender = Callable[[str, str, str], None]
+Sender = Callable[[str, str, str | None], None]
 State = dict[str, object]
 
 
@@ -100,7 +100,7 @@ def parse_feed(body: bytes) -> list[Story]:
         if key:
             stories.append(Story(key, title, link, source, parse_date(values.get("pubDate"))))
     if not stories:
-        raise ValueError("feed is empty or contains no usable RSS items")
+        logger.warning("RSS feed is empty or contains no usable items")
     return stories
 
 
@@ -258,14 +258,18 @@ def run_once(
     collected: list[Story] = []
     pending_validators: dict[str, FeedResponse] = {}
     successful_feeds = 0
+    checked_feeds = 0
+    complete_check = True
 
     for url in config["feeds"]:
         url = str(url)
         if _skip_feed(state, url, failures_max):
+            complete_check = False
             continue
         try:
             response = fetcher(url, _feed_metadata(state, url))
             if response.not_modified:
+                checked_feeds += 1
                 _record_success(state, url)
                 continue
             if not response.body:
@@ -277,15 +281,19 @@ def run_once(
         ) as error:
             logger.warning("Skipping feed %s this run: %s", url, error)
             _record_failure(state, url, failures_max)
+            complete_check = False
             continue
         _record_success(state, url)
         successful_feeds += 1
+        checked_feeds += 1
         collected.extend(stories)
         pending_validators[url] = response
 
     stories = filter_stories(collected, config, now)
     first_run = "seen_news" not in state
-    if first_run and config.get("seed_first_run_silently", True):
+    silent_seed = first_run and config.get("seed_first_run_silently", True)
+    fresh: list[Story] = []
+    if silent_seed:
         if successful_feeds:
             state["seen_news"] = {story.key: now.date().isoformat() for story in stories}
             logger.info("Seeded %d matching news stories without notifications", len(stories))
@@ -311,6 +319,27 @@ def run_once(
             )
             for story in additional:
                 seen[story.key] = now.date().isoformat()
+
+    if (
+        not silent_seed
+        and not fresh
+        and complete_check
+        and checked_feeds == len(config["feeds"])
+        and config.get("notify_no_new_stories", False)
+        and sender is not None
+    ):
+        hosts = sorted({
+            urllib.parse.urlsplit(str(url)).hostname or str(url)
+            for url in config["feeds"]
+        })
+        source_text = ", ".join(hosts)
+        feed_label = "feed" if checked_feeds == 1 else "feeds"
+        sender(
+            "Hourly scan complete. No new stories matched your filters.\n"
+            f"Feeds checked: {source_text} ({checked_feeds} {feed_label}).",
+            "No new shortage stories",
+            None,
+        )
 
     for url, response in pending_validators.items():
         metadata = _feed_metadata(state, url)
@@ -351,7 +380,7 @@ def _run_and_save(config: dict[str, object]) -> None:
     before = copy.deepcopy(state)
     notifier: NtfyNotifier | None = None
 
-    def send(message: str, title: str, link: str) -> None:
+    def send(message: str, title: str, link: str | None) -> None:
         nonlocal notifier
         if notifier is None:
             notifier = NtfyNotifier()

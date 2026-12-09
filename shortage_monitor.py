@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 import logging
@@ -27,7 +28,7 @@ class Notifier(Protocol):
     ) -> None: ...
 
 
-def fetch(drug: str) -> list[dict[str, object]]:
+def fetch(drug: str) -> tuple[list[dict[str, object]], int]:
     escaped_drug = drug.replace("\\", "\\\\").replace('"', '\\"')
     params = {"search": f'generic_name:"{escaped_drug}"', "limit": 1000}
     api_key = os.getenv("OPENFDA_API_KEY")
@@ -39,11 +40,11 @@ def fetch(drug: str) -> list[dict[str, object]]:
             request = urllib.request.Request(url, headers={"User-Agent": "drug-shortage-monitor/1.0"})
             with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
                 payload = json.load(response)
-            return payload.get("results", [])
+            return payload.get("results", []), response.status
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 logger.info("No openFDA records found for %s", drug)
-                return []
+                return [], error.code
             if error.code not in (429, 500, 502, 503, 504) or attempt == 2:
                 raise
             logger.warning("openFDA returned HTTP %s; retrying %s", error.code, drug)
@@ -53,6 +54,29 @@ def fetch(drug: str) -> list[dict[str, object]]:
             logger.warning("openFDA request failed for %s: %s; retrying", drug, error)
         time.sleep(2**attempt)
     raise RuntimeError(f"Unable to fetch openFDA records for {drug}")
+
+
+def digest_message(
+    watchlist: list[str], changes: list[dict[str, str]], response_codes: list[int]
+) -> str:
+    if changes:
+        result = f"{len(changes)} change(s) detected; details sent separately."
+    else:
+        result = "No changes detected."
+    statuses = []
+    for code, count in sorted(Counter(response_codes).items()):
+        entry = f"HTTP {code}" + (f" x{count}" if count > 1 else "")
+        if code == 404:
+            entry += " (no matching records)"
+        statuses.append(entry)
+    status_text = "; ".join(statuses) or "unavailable"
+    drugs = "\n".join(f"- {drug}" for drug in watchlist)
+    return (
+        f"FDA drug shortage check complete\n{result}\n\n"
+        f"Watched drugs:\n{drugs}\n\n"
+        f"Source: FDA openFDA Drug Shortages API\n"
+        f"API status: {status_text}"
+    )
 
 
 def normalize(record: dict[str, object]) -> dict[str, str]:
@@ -173,10 +197,13 @@ def main() -> None:
     settings = config["notifications"]
     previous = json.loads(Path("state.json").read_text())
     current: dict[str, list[dict[str, str]]] = {}
+    response_codes = []
     for index, drug in enumerate(watchlist):
         if index:
             time.sleep(0.25)
-        current[drug] = [normalize(item) for item in fetch(drug)]
+        records, status = fetch(drug)
+        current[drug] = [normalize(item) for item in records]
+        response_codes.append(status)
     changes = diff(previous, current, initializing=not previous)
     if not previous:
         logger.info("No prior state found; saving an initial baseline without alerts")
@@ -196,7 +223,7 @@ def main() -> None:
             logger.info("Sending %s notification for %s", change["kind"], change["drug_name"])
             notify(notifier, message)
         if settings.get("digest", False):
-            digest = f"Drug shortage check: {len(watchlist)} drugs checked; {len(changes)} changes."
+            digest = digest_message(watchlist, changes, response_codes)
             notify(notifier, digest)
 
     persisted = {

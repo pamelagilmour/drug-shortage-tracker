@@ -28,9 +28,45 @@ editable under `[news]` in `config.toml`. A title must match an include keyword
 and at least one required keyword, and must not match an exclude keyword.
 Stories are deduplicated across feeds; article pages are never fetched.
 
+## News notifications
+
+With `news.notify_no_new_stories = true`, a complete hourly check with no new
+matches sends a short ntfy status. Failed or skipped feeds suppress that status
+so an incomplete scan is not reported as clear. Set the key to `false` for a
+quiet scan. The first successful feed check still seeds silently when configured.
+
+For new stories, one match produces an ntfy notification with the headline as
+the title, source as the message, and story link opened when tapped:
+
+```text
+Title: Adderall shortage continues to affect patients
+Message: Example News
+Tap: opens the story link
+```
+
+With multiple new stories, the newest is sent individually and one additional
+summary lists the rest:
+
+```text
+Title: 3 more shortage stories
+Message:
+ADHD medication supply remains constrained — Metro Health
+Pharmacies report stimulant backorders — City News
+New shortage update — Example News
+Tap: opens the first listed story
+```
+
+The summary is capped by `news.summary_max_lines`; if stories are omitted, it
+includes their count. When `news.seed_first_run_silently` is enabled, the first
+successful feed check records existing matches without notifying.
+
 For email, set `SMTP_HOST`, `EMAIL_FROM`, and `EMAIL_TO`; optionally set
 `SMTP_PORT` (defaults to 587), `SMTP_USER`, and `SMTP_PASSWORD`. Credentials are
 read only from environment variables, not from the repository.
+
+When enabled, the daily FDA digest lists the watched drugs, whether changes
+were detected, the openFDA source, and the HTTP response status for each
+request. HTTP 404 is reported as no matching records.
 
 The monitor requests up to 1000 matching records per drug and normalizes each
 response to generic name, status, update date, and presentation. The openFDA

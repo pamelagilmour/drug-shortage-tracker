@@ -1,4 +1,4 @@
-from shortage_monitor import diff, normalize
+from shortage_monitor import diff, digest_message, normalize
 
 
 def record(status: str, update_date: str = "10/21/2026") -> dict[str, str]:
@@ -58,3 +58,12 @@ def test_new_watchlist_drug_establishes_a_baseline_without_alerts() -> None:
     }
 
     assert diff(previous, current) == []
+
+
+def test_digest_lists_watched_drugs_source_and_response_statuses() -> None:
+    message = digest_message(["amphetamine", "lisdexamfetamine"], [], [200, 200, 404])
+
+    assert "No changes detected." in message
+    assert "- amphetamine\n- lisdexamfetamine" in message
+    assert "FDA openFDA Drug Shortages API" in message
+    assert "HTTP 200 x2; HTTP 404 (no matching records)" in message
