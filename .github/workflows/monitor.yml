@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: monitor-state-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   monitor:
     runs-on: ubuntu-latest
@@ -19,8 +23,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: state.json
-          key: shortage-state-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
+          key: monitor-state-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
           restore-keys: |
+            monitor-state-${{ runner.os }}-${{ github.ref_name }}-
             shortage-state-${{ runner.os }}-${{ github.ref_name }}-
       - name: Run monitor
         run: python shortage_monitor.py

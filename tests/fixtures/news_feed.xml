@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <item>
+      <title>ADHD medication supply remains constrained - Metro Health</title>
+      <link>https://news.example/adhd-supply</link>
+      <source url="https://metro.example">Metro Health</source>
+      <pubDate>Wed, 08 Jan 2025 12:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>ADHD medication supply remains constrained - City News</title>
+      <link>https://news.example/adhd-supply-copy</link>
+      <source url="https://city.example">City News</source>
+      <pubDate>Tue, 07 Jan 2025 12:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Adderall shortage report from last year - Health Desk</title>
+      <link>https://news.example/old-shortage</link>
+      <source>Health Desk</source>
+      <pubDate>Mon, 01 Jan 2024 12:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Ritalin backorder reported - Clinic Wire</title>
+      <link>https://news.example/unknown-date</link>
+      <source>Clinic Wire</source>
+      <pubDate>not-a-date</pubDate>
+    </item>
+    <item>
+      <title>ADHD stimulant stock price amid supply shortage - Finance Desk</title>
+      <link>https://news.example/stock-price</link>
+      <source>Finance Desk</source>
+      <pubDate>Wed, 08 Jan 2025 12:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Medication supply shortage remains - Pharma Daily</title>
+      <link>https://news.example/no-include-keyword</link>
+      <source>Pharma Daily</source>
+      <pubDate>Wed, 08 Jan 2025 12:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

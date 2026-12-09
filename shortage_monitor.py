@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import logging
@@ -21,7 +22,9 @@ logger = logging.getLogger("shortage_monitor")
 
 
 class Notifier(Protocol):
-    def notify(self, message: str) -> None: ...
+    def notify(
+        self, message: str, *, title: str | None = None, click: str | None = None
+    ) -> None: ...
 
 
 def fetch(drug: str) -> list[dict[str, object]]:
@@ -102,10 +105,20 @@ class NtfyNotifier:
         self.server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").rstrip("/")
         self.token = os.getenv("NTFY_TOKEN")
 
-    def notify(self, message: str) -> None:
+    def notify(
+        self, message: str, *, title: str | None = None, click: str | None = None
+    ) -> None:
         headers = {"Content-Type": "text/plain; charset=utf-8"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
+        if title:
+            headers["Title"] = title.replace("\r", " ").replace("\n", " ").encode(
+                "utf-8"
+            ).decode("latin-1")
+        if click:
+            headers["Click"] = urllib.parse.quote(
+                click, safe=":/?#[]@!$&'()*+,;=%"
+            )
         request = urllib.request.Request(
             f"{self.server}/{urllib.parse.quote(self.topic, safe='')}",
             data=message.encode(),
@@ -118,9 +131,11 @@ class NtfyNotifier:
 
 
 class EmailNotifier:
-    def notify(self, message: str) -> None:
+    def notify(
+        self, message: str, *, title: str | None = None, click: str | None = None
+    ) -> None:
         email = EmailMessage()
-        email["Subject"] = "Drug shortage monitor"
+        email["Subject"] = title or "Drug shortage monitor"
         email["From"] = os.environ["EMAIL_FROM"]
         email["To"] = os.environ["EMAIL_TO"]
         email.set_content(message)
@@ -134,10 +149,16 @@ class EmailNotifier:
             smtp.send_message(email)
 
 
-def notify(notifier: Notifier, message: str) -> None:
+def notify(
+    notifier: Notifier,
+    message: str,
+    *,
+    title: str | None = None,
+    click: str | None = None,
+) -> None:
     for attempt in range(3):
         try:
-            notifier.notify(message)
+            notifier.notify(message, title=title, click=click)
             return
         except (urllib.error.URLError, TimeoutError, OSError, smtplib.SMTPException) as error:
             if attempt == 2:
@@ -178,20 +199,41 @@ def main() -> None:
             digest = f"Drug shortage check: {len(watchlist)} drugs checked; {len(changes)} changes."
             notify(notifier, digest)
 
+    persisted = {
+        key: value for key, value in previous.items()
+        if key in {"seen_news", "news_feeds"}
+    }
+    persisted.update(current)
+    if persisted != previous:
+        write_state(persisted)
+    logger.info("Saved state for %d watched drugs", len(current))
+
+
+def write_state(state: dict[str, object]) -> None:
     path = Path("state.json")
     temporary = path.with_suffix(".json.tmp")
     try:
-        temporary.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n")
+        temporary.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
-    logger.info("Saved state for %d watched drugs", len(current))
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
-        main()
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--news", action="store_true", help="run the news check")
+        parser.add_argument("--loop", action="store_true", help="poll news continuously")
+        args = parser.parse_args()
+        if args.news:
+            from news_monitor import main as news_main
+
+            news_main(loop=args.loop)
+        elif args.loop:
+            parser.error("--loop requires --news")
+        else:
+            main()
     except Exception:
         logger.exception("Drug shortage monitor failed")
         raise SystemExit(1)
