@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import smtplib
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from email.message import EmailMessage
+from pathlib import Path
+from typing import Protocol
+
+import tomllib
+
+API_URL = "https://api.fda.gov/drug/shortages.json"
+TIMEOUT = 15
+logger = logging.getLogger("shortage_monitor")
+
+
+class Notifier(Protocol):
+    def notify(self, message: str) -> None: ...
+
+
+def fetch(drug: str) -> list[dict[str, object]]:
+    escaped_drug = drug.replace("\\", "\\\\").replace('"', '\\"')
+    params = {"search": f'generic_name:"{escaped_drug}"', "limit": 1000}
+    api_key = os.getenv("OPENFDA_API_KEY")
+    if api_key:
+        params["api_key"] = api_key
+    url = f"{API_URL}?{urllib.parse.urlencode(params)}"
+    for attempt in range(3):
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "drug-shortage-monitor/1.0"})
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                payload = json.load(response)
+            return payload.get("results", [])
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                logger.info("No openFDA records found for %s", drug)
+                return []
+            if error.code not in (429, 500, 502, 503, 504) or attempt == 2:
+                raise
+            logger.warning("openFDA returned HTTP %s; retrying %s", error.code, drug)
+        except (urllib.error.URLError, TimeoutError) as error:
+            if attempt == 2:
+                raise
+            logger.warning("openFDA request failed for %s: %s; retrying", drug, error)
+        time.sleep(2**attempt)
+    raise RuntimeError(f"Unable to fetch openFDA records for {drug}")
+
+
+def normalize(record: dict[str, object]) -> dict[str, str]:
+    generic_name = str(record.get("generic_name") or "").strip()
+    presentation = str(record.get("presentation") or "").strip()
+    drug_name = f"{generic_name} — {presentation}" if presentation else generic_name
+    status = str(record.get("status") or "Unknown").strip()
+    update_date = str(record.get("update_date") or "").strip()
+    values = {"drug_name": drug_name, "status": status, "update_date": update_date}
+    values["hash"] = hashlib.sha256(
+        json.dumps(values, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return values
+
+
+def diff(
+    previous: dict[str, list[dict[str, str]]],
+    current: dict[str, list[dict[str, str]]],
+) -> list[dict[str, str]]:
+    changes = []
+    for drug, records in current.items():
+        old_by_name = {record["drug_name"]: record for record in previous.get(drug, [])}
+        new_by_name = {record["drug_name"]: record for record in records}
+        for name, new in new_by_name.items():
+            old = old_by_name.get(name)
+            if old is None:
+                changes.append({"kind": "new", "drug_name": name, "old_status": "None",
+                                "new_status": new["status"], "update_date": new["update_date"]})
+            elif old["hash"] != new["hash"]:
+                changes.append({"kind": "updated", "drug_name": name,
+                                "old_status": old["status"], "new_status": new["status"],
+                                "update_date": new["update_date"]})
+        for name, old in old_by_name.items():
+            if name not in new_by_name:
+                changes.append({"kind": "removed", "drug_name": name,
+                                "old_status": old["status"], "new_status": "Removed",
+                                "update_date": old["update_date"]})
+    return changes
+
+
+class NtfyNotifier:
+    def __init__(self) -> None:
+        self.topic = os.environ["NTFY_TOPIC"]
+        self.server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").rstrip("/")
+        self.token = os.getenv("NTFY_TOKEN")
+
+    def notify(self, message: str) -> None:
+        headers = {"Content-Type": "text/plain; charset=utf-8"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        request = urllib.request.Request(
+            f"{self.server}/{urllib.parse.quote(self.topic, safe='')}",
+            data=message.encode(),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            if response.status >= 300:
+                raise RuntimeError(f"ntfy returned HTTP {response.status}")
+
+
+class EmailNotifier:
+    def notify(self, message: str) -> None:
+        email = EmailMessage()
+        email["Subject"] = "Drug shortage monitor"
+        email["From"] = os.environ["EMAIL_FROM"]
+        email["To"] = os.environ["EMAIL_TO"]
+        email.set_content(message)
+        host = os.environ["SMTP_HOST"]
+        port = int(os.getenv("SMTP_PORT", "587"))
+        with smtplib.SMTP(host, port, timeout=TIMEOUT) as smtp:
+            smtp.starttls()
+            user = os.getenv("SMTP_USER")
+            if user:
+                smtp.login(user, os.environ["SMTP_PASSWORD"])
+            smtp.send_message(email)
+
+
+def notify(notifier: Notifier, message: str) -> None:
+    for attempt in range(3):
+        try:
+            notifier.notify(message)
+            return
+        except (urllib.error.URLError, TimeoutError, OSError, smtplib.SMTPException) as error:
+            if attempt == 2:
+                raise
+            logger.warning("Notification failed: %s; retrying", error)
+            time.sleep(2**attempt)
+
+
+def main() -> None:
+    config = tomllib.loads(Path("config.toml").read_text())
+    watchlist = config["watchlist"]
+    settings = config["notifications"]
+    previous = json.loads(Path("state.json").read_text())
+    current: dict[str, list[dict[str, str]]] = {}
+    for index, drug in enumerate(watchlist):
+        if index:
+            time.sleep(0.25)
+        current[drug] = [normalize(item) for item in fetch(drug)]
+    changes = diff(previous, current)
+
+    if changes or settings.get("digest", False):
+        if settings["provider"] == "email":
+            notifier: Notifier = EmailNotifier()
+        elif settings["provider"] == "ntfy":
+            notifier = NtfyNotifier()
+        else:
+            raise ValueError(f"Unsupported notification provider: {settings['provider']}")
+        for change in changes:
+            message = (
+                f"{change['drug_name']}: {change['old_status']} -> {change['new_status']}; "
+                f"updated {change['update_date'] or 'date unknown'}."
+            )
+            logger.info("Sending %s notification for %s", change["kind"], change["drug_name"])
+            notify(notifier, message)
+        if settings.get("digest", False):
+            digest = f"Drug shortage check: {len(watchlist)} drugs checked; {len(changes)} changes."
+            notify(notifier, digest)
+
+    path = Path("state.json")
+    temporary = path.with_suffix(".json.tmp")
+    try:
+        temporary.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    logger.info("Saved state for %d watched drugs", len(current))
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    try:
+        main()
+    except Exception:
+        logger.exception("Drug shortage monitor failed")
+        raise SystemExit(1)

@@ -1,0 +1,45 @@
+from shortage_monitor import diff, normalize
+
+
+def record(status: str, update_date: str = "10/21/2026") -> dict[str, str]:
+    return normalize({
+        "generic_name": "Carboplatin Injection",
+        "presentation": "Carboplatin, Injection, 600 mg/65 mL",
+        "status": status,
+        "update_date": update_date,
+    })
+
+
+def test_diff_detects_status_resolution_and_updated_date() -> None:
+    old = {"carboplatin": [record("Current")]}
+    new = {"carboplatin": [record("Resolved", "12/01/2026")]}
+
+    changes = diff(old, new)
+
+    assert len(changes) == 1
+    assert changes[0]["kind"] == "updated"
+    assert changes[0]["old_status"] == "Current"
+    assert changes[0]["new_status"] == "Resolved"
+    assert changes[0]["update_date"] == "12/01/2026"
+
+
+def test_diff_detects_new_and_removed_records() -> None:
+    existing = record("Current")
+    new_record = normalize({
+        "generic_name": "Carboplatin Injection",
+        "presentation": "Carboplatin, Injection, 450 mg/45 mL",
+        "status": "To Be Discontinued",
+        "update_date": "12/01/2026",
+    })
+
+    changes = diff(
+        {"carboplatin": [existing]},
+        {"carboplatin": [new_record]},
+    )
+
+    assert {change["kind"] for change in changes} == {"new", "removed"}
+
+
+def test_diff_is_empty_for_unchanged_records() -> None:
+    snapshot = {"carboplatin": [record("Current")]}
+    assert diff(snapshot, snapshot) == []
