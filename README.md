@@ -2,13 +2,14 @@
 
 A dependency-light Python 3.12 monitor that checks openFDA once daily for a
 configured list of generic drug names and checks configured RSS feeds for
-drug-shortage news every hour.
+drug-shortage news daily.
 
 ## Setup
 
 1. Install Python 3.12 or newer.
 2. Edit `config.toml` to set the generic-name `watchlist`, notification
-   `provider` (`ntfy` or `email`), and optional `digest = true`.
+   `provider` (`ntfy` or `email`), and optionally enable `digest = true` for a
+   routine daily FDA status notification.
 3. For the default ntfy provider, set `NTFY_TOPIC` in the environment. Optionally
    set `NTFY_TOKEN`, `NTFY_SERVER`, and `OPENFDA_API_KEY`.
 4. Run `python shortage_monitor.py`. The script reads and updates `state.json`.
@@ -30,7 +31,7 @@ Stories are deduplicated across feeds; article pages are never fetched.
 
 ## News notifications
 
-With `news.notify_no_new_stories = true`, a complete hourly check with no new
+With `news.notify_no_new_stories = true`, a complete daily check with no new
 matches sends a short ntfy status. Failed or skipped feeds suppress that status
 so an incomplete scan is not reported as clear. Set the key to `false` for a
 quiet scan. The first successful feed check still seeds silently when configured.
@@ -66,7 +67,8 @@ read only from environment variables, not from the repository.
 
 When enabled, the daily FDA digest lists the watched drugs, whether changes
 were detected, the openFDA source, and the HTTP response status for each
-request. HTTP 404 is reported as no matching records.
+request. It is disabled by default to avoid routine no-change notifications.
+HTTP 404 is reported as no matching records.
 
 The monitor requests up to 1000 matching records per drug and normalizes each
 response to generic name, status, update date, and presentation. The openFDA
@@ -80,12 +82,13 @@ include `Current`, `To Be Discontinued`, and `Resolved`.
 
 ## GitHub Actions
 
-The FDA workflow runs daily; a separate workflow checks news hourly. Both can
-also be started manually and share the GitHub Actions cache for `state.json`.
+The FDA workflow runs daily; a separate workflow checks news daily at 02:00 UTC
+(6 p.m. Pacific Standard Time, 7 p.m. Pacific Daylight Time). Both can also be
+started manually and share the GitHub Actions cache for `state.json`.
 Configure repository secrets such as `NTFY_TOPIC` and optional `NTFY_TOKEN` or
 `OPENFDA_API_KEY` under **Settings → Secrets and variables → Actions**.
 
-GitHub scheduled runs can start late, so hourly checks are best-effort. Loop
+GitHub scheduled runs can start late, so the daily check is best-effort. Loop
 mode on an always-on machine is more reliable when prompt news alerts matter.
 
 This tool is informational only and is not a substitute for medical advice.

@@ -6,7 +6,7 @@ watchlist = [
 
 [notifications]
 provider = "ntfy"
-digest = true
+digest = false
 
 [news]
 poll_interval_minutes = 60

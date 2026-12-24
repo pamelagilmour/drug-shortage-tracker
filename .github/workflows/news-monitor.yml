@@ -1,8 +1,8 @@
-name: Hourly drug shortage news
+name: Daily drug shortage news
 
 on:
   schedule:
-    - cron: "0 * * * *"
+    - cron: "0 2 * * *"
   workflow_dispatch:
 
 permissions:
