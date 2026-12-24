@@ -25,7 +25,7 @@ from shortage_monitor import NtfyNotifier, notify as retry_notify, write_state
 
 logger = logging.getLogger("news_monitor")
 TIMEOUT = 15
-USER_AGENT = "DrugShortageMonitor/1.0 (+hourly RSS reader)"
+USER_AGENT = "DrugShortageMonitor/1.0 (+daily RSS reader)"
 
 
 @dataclass(frozen=True)
@@ -88,6 +88,8 @@ def parse_feed(body: bytes) -> list[Story]:
             if child.tag.rsplit("}", 1)[-1] in fields
         }
         title, link = values.get("title", ""), values.get("link", "")
+        if title.startswith("<![CDATA[") and title.endswith("]]>"):
+            title = title[9:-3]
         if not title or not link:
             continue
         source = values.get("source") or "Unknown source"
@@ -335,7 +337,7 @@ def run_once(
         source_text = ", ".join(hosts)
         feed_label = "feed" if checked_feeds == 1 else "feeds"
         sender(
-            "Hourly scan complete. No new stories matched your filters.\n"
+            "Daily scan complete. No new stories matched your filters.\n"
             f"Feeds checked: {source_text} ({checked_feeds} {feed_label}).",
             "No new shortage stories",
             None,

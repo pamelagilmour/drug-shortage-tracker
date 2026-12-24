@@ -58,6 +58,19 @@ def test_normalized_key_strips_source_suffix_and_punctuation() -> None:
     assert normalize_key("ADHD medication: supply! - Metro Health") == "adhd medication supply"
 
 
+def test_parse_feed_unwraps_escaped_cdata_titles() -> None:
+    body = b"""<rss><channel><item>
+      <title>&lt;![CDATA[Adderall shortage update]]&gt;</title>
+      <link>https://news.example/shortage</link>
+      <source>Pharmacy Times Articles</source>
+    </item></channel></rss>"""
+
+    stories = parse_feed(body)
+
+    assert stories[0].title == "Adderall shortage update"
+    assert stories[0].source == "Pharmacy Times Articles"
+
+
 def test_filters_age_unknown_dates_keywords_and_cross_feed_duplicates() -> None:
     stories = fixture_stories()
 
@@ -177,7 +190,7 @@ def test_multiple_new_stories_send_one_individual_and_one_summary() -> None:
     assert "Ritalin backorder reported — Clinic Wire" in calls[1][0]
 
 
-def test_no_new_stories_sends_hourly_status() -> None:
+def test_no_new_stories_sends_daily_status() -> None:
     stories = filter_stories(fixture_stories(), config(), NOW)
     feed_url = "https://news.google.com/rss/search?q=example"
     state: dict[str, object] = {
@@ -196,7 +209,7 @@ def test_no_new_stories_sends_hourly_status() -> None:
 
     assert len(calls) == 1
     assert calls[0][1:] == ("No new shortage stories", None)
-    assert "No new stories matched your filters." in calls[0][0]
+    assert "Daily scan complete. No new stories matched your filters." in calls[0][0]
     assert "news.google.com (1 feed)" in calls[0][0]
 
 

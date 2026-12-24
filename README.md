@@ -25,9 +25,10 @@ stories on its first successful feed check when `seed_first_run_silently` is
 enabled. Later news runs notify only for unseen matching stories.
 
 News feeds, age limits, keywords, alert limits, and polling interval are
-editable under `[news]` in `config.toml`. A title must match an include keyword
-and at least one required keyword, and must not match an exclude keyword.
-Stories are deduplicated across feeds; article pages are never fetched.
+editable under `[news]` in `config.toml`. The default feeds include Google News,
+Pharmacy Times, and Drug Topics. A title must match an include keyword and at
+least one required keyword, and must not match an exclude keyword. Stories are
+deduplicated across feeds; article pages are never fetched.
 
 ## News notifications
 

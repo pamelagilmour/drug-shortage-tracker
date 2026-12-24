@@ -19,6 +19,8 @@ max_alternating_failures = 5
 feeds = [
   "https://news.google.com/rss/search?q=ADHD+medication+shortage+when%3A7d&hl=en-US&gl=US&ceid=US:en",
   "https://news.google.com/rss/search?q=Adderall+shortage+when%3A7d&hl=en-US&gl=US&ceid=US:en",
+  "https://www.pharmacytimes.com/rss.xml",
+  "https://www.drugtopics.com/rss.xml",
 ]
 include_keywords = ["ADHD", "Adderall", "stimulant", "methylphenidate", "Ritalin", "Vyvanse", "Concerta", "lisdexamfetamine"]
 require_keywords = ["shortage", "supply", "out of stock", "backorder"]
